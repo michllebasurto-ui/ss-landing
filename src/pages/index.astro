@@ -1,0 +1,199 @@
+---
+import Layout from '../layouts/Layout.astro';
+import {
+  getTenantConfig,
+  resolveTenantParam,
+  getPanelUrl,
+  getLandingUrl,
+  getEnvInfo
+} from '../lib/tenant';
+
+const config = await getTenantConfig(Astro.request);
+const currentTenant = resolveTenantParam(Astro.request);
+const { landing, name, id } = config;
+const { theme, title, subtitle, sections, template } = landing;
+const isOwner = id === 'sender-solution';
+const envInfo = getEnvInfo();
+
+// Lista de tenants
+let tenantsList: { key: string; name: string }[] = [];
+try {
+  const res = await fetch(`${envInfo.API_URL}/api/tenants`);
+  if (res.ok) tenantsList = await res.json();
+} catch {}
+
+const panelHref = getPanelUrl(currentTenant);
+
+// Nombre de cookie según entorno
+const cookieTokenName = envInfo.ENV === 'development'
+  ? `ss_token_${currentTenant}`
+  : 'ss_token';
+---
+
+<Layout title={title} theme={theme}>
+
+  {/* ── NAV ── */}
+  <nav style={`
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 1rem 2rem; background: rgba(0,0,0,0.4);
+    backdrop-filter: blur(10px); position: sticky; top: 0; z-index: 100;
+  `}>
+    <div style={`font-size: 1.3rem; font-weight: bold; color: ${theme.primary};`}>
+      {name}
+    </div>
+    <div style="display: flex; gap: 1.5rem; align-items: center;">
+      {sections.includes('features') && <a href="#features">Características</a>}
+      {sections.includes('pricing') && <a href="#pricing">Precios</a>}
+      {sections.includes('menu') && <a href="#menu">Menú</a>}
+      {sections.includes('classes') && <a href="#classes">Clases</a>}
+      {sections.includes('contact') && <a href="#contact">Contacto</a>}
+      <a href={panelHref}
+        style={`padding: 0.6rem 1.5rem; background: ${theme.primary}; color: ${theme.secondary};
+        border-radius: 6px; font-weight: bold;`}>
+        Ir al Panel →
+      </a>
+    </div>
+  </nav>
+
+  {/* ── HERO ── */}
+  {sections.includes('hero') && (
+    <section style="min-height: 70vh; display: flex; flex-direction: column;
+      align-items: center; justify-content: center; text-align: center; padding: 4rem 2rem;">
+      <h1 style={`font-size: 3.5rem; color: ${theme.primary}; margin-bottom: 1rem; line-height: 1.2;`}>
+        {title}
+      </h1>
+      <p style="font-size: 1.3rem; opacity: 0.8; max-width: 600px; margin-bottom: 2rem;">
+        {subtitle}
+      </p>
+      <a href={panelHref}
+        style={`padding: 1rem 2.5rem; background: ${theme.primary}; color: ${theme.secondary};
+        border-radius: 8px; font-weight: bold; font-size: 1.1rem;`}>
+        {isOwner ? '🚀 Comenzar Gratis' : '🚀 Ir al Panel'}
+      </a>
+    </section>
+  )}
+
+  {/* ── COOKIE STATUS ── */}
+  <section style="max-width: 700px; margin: 0 auto 2rem; padding: 1.5rem;
+    background: rgba(255,255,255,0.05); border-radius: 12px;
+    border: 1px solid rgba(255,255,255,0.1);">
+    <h3 style={`color: ${theme.primary}; margin-bottom: 1rem;`}>
+      🍪 Estado de Sesión (Aislada por Tenant)
+    </h3>
+    <div id="cookie-status" style="opacity: 0.7; font-size: 0.9rem;">
+      Verificando...
+    </div>
+  </section>
+
+  <script define:vars={{ apiUrl: envInfo.API_URL, tenantParam: currentTenant, cookieTokenName, envType: envInfo.ENV }}>
+    async function checkAuth() {
+      const el = document.getElementById('cookie-status');
+      try {
+        const queryParam = tenantParam !== 'default' ? `?tenant=${tenantParam}` : '';
+        const res = await fetch(`${apiUrl}/api/auth/me${queryParam}`, {
+          credentials: 'include'
+        });
+
+        // Mostrar qué cookies existen en el navegador
+        const allCookies = document.cookie.split(';').map(c => c.trim()).filter(c => c.startsWith('ss_'));
+        const cookieList = allCookies.length > 0
+          ? allCookies.map(c => `<code>${c.split('=')[0]}</code>`).join(', ')
+          : '<em>Ninguna</em>';
+
+        if (res.ok) {
+          const data = await res.json();
+          el.innerHTML = `
+            <div style="background: rgba(34,197,94,0.15); padding: 1rem; border-radius: 8px; border: 1px solid rgba(34,197,94,0.3);">
+              <p>✅ <strong>Sesión activa para este tenant</strong></p>
+              <p>Tenant: <code>${data.tenant}</code></p>
+              <p>Email: <code>${data.email}</code></p>
+              <p>Cookie buscada: <code>${data.cookieName || cookieTokenName}</code></p>
+              <p style="margin-top:0.5rem; opacity:0.6; font-size:0.8rem;">
+                🔒 Esta sesión es EXCLUSIVA de este tenant.
+                Otros tenants tienen su propia sesión independiente.
+              </p>
+              <p style="opacity:0.5; font-size:0.75rem; margin-top:0.5rem;">
+                Todas las cookies ss_*: ${cookieList}
+              </p>
+            </div>
+          `;
+        } else {
+          const errorData = await res.json().catch(() => ({}));
+          el.innerHTML = `
+            <div style="background: rgba(239,68,68,0.15); padding: 1rem; border-radius: 8px; border: 1px solid rgba(239,68,68,0.3);">
+              <p>❌ <strong>Sin sesión para tenant: ${tenantParam}</strong></p>
+              <p style="opacity:0.6; font-size:0.85rem;">
+                Cookie buscada: <code>${cookieTokenName}</code>
+              </p>
+              <p style="opacity:0.6; font-size:0.85rem;">
+                ${errorData.hint || 'Ve al Panel y haz login para este tenant.'}
+              </p>
+              <p style="opacity:0.5; font-size:0.75rem; margin-top:0.5rem;">
+                Todas las cookies ss_*: ${cookieList}
+              </p>
+            </div>
+          `;
+        }
+      } catch (e) {
+        el.innerHTML = `<p style="color:#ef4444;">Error conectando al API: ${e.message}</p>`;
+      }
+    }
+    checkAuth();
+  </script>
+
+  {/* ── TENANT SELECTOR ── */}
+  <section style="max-width: 700px; margin: 0 auto 3rem; padding: 2rem;
+    background: rgba(255,255,255,0.05); border-radius: 12px;
+    border: 1px solid rgba(255,255,255,0.1);">
+    <h3 style={`color: ${theme.primary}; margin-bottom: 1rem;`}>
+      🔀 Cambiar de Tenant
+    </h3>
+    <p style="opacity: 0.6; font-size: 0.85rem; margin-bottom: 1rem;">
+      {envInfo.ENV === 'production'
+        ? 'En producción, cada tenant tiene su propio subdominio y cookies aisladas.'
+        : 'En local usamos ?tenant= y cookies con nombre diferente por tenant.'}
+    </p>
+    <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
+      <a href={getLandingUrl('default')}
+        style={`padding: 0.6rem 1.2rem; border-radius: 6px; font-size: 0.9rem;
+        ${currentTenant === 'default'
+          ? `background: ${theme.primary}; color: ${theme.secondary}; font-weight: bold;`
+          : `border: 1px solid ${theme.primary}; color: ${theme.primary};`
+        }`}>
+        🏠 Tu Sitio
+      </a>
+      {tenantsList.map(t => (
+        <a href={getLandingUrl(t.key)}
+          style={`padding: 0.6rem 1.2rem; border-radius: 6px; font-size: 0.9rem;
+          ${currentTenant === t.key
+            ? `background: ${theme.primary}; color: ${theme.secondary}; font-weight: bold;`
+            : `border: 1px solid ${theme.primary}; color: ${theme.primary};`
+          }`}>
+          🏢 {t.name}
+        </a>
+      ))}
+    </div>
+  </section>
+
+  {/* ── DEBUG ── */}
+  <section style="max-width: 700px; margin: 0 auto 4rem; padding: 1.5rem;
+    background: rgba(255,255,255,0.03); border-radius: 12px;
+    border: 1px dashed rgba(255,255,255,0.1);">
+    <h4 style={`color: ${theme.primary}; margin-bottom: 0.75rem; opacity: 0.7;`}>🔧 Debug</h4>
+    <table style="width: 100%; font-size: 0.85rem;">
+      <tr><td style="padding:0.3rem; opacity:0.5;">Tenant:</td><td><code>{id}</code></td></tr>
+      <tr><td style="padding:0.3rem; opacity:0.5;">Template:</td><td><code>{template}</code></td></tr>
+      <tr><td style="padding:0.3rem; opacity:0.5;">Entorno:</td><td><code>{envInfo.ENV}</code></td></tr>
+      <tr><td style="padding:0.3rem; opacity:0.5;">API:</td><td><code>{envInfo.API_URL}</code></td></tr>
+      <tr><td style="padding:0.3rem; opacity:0.5;">Panel:</td><td><code>{envInfo.PANEL_URL}</code></td></tr>
+      <tr><td style="padding:0.3rem; opacity:0.5;">Cookie Token:</td><td><code>{cookieTokenName}</code></td></tr>
+      <tr><td style="padding:0.3rem; opacity:0.5;">Aislamiento:</td><td><code>{envInfo.ENV === 'development' ? 'por nombre de cookie' : 'por subdominio'}</code></td></tr>
+    </table>
+  </section>
+
+  <footer style="text-align: center; padding: 2rem; opacity: 0.4; font-size: 0.8rem;
+    border-top: 1px solid rgba(255,255,255,0.1);">
+    Powered by Sender Solution © 2026
+  </footer>
+
+</Layout>
